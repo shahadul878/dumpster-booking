@@ -32,6 +32,11 @@ class Dumpster_Booking_Settings {
 			'type'              => 'array',
 			'sanitize_callback' => [ $this, 'sanitize_product_ids' ],
 		] );
+		register_setting( 'dumpster_booking_settings', 'dumpster_booking_daily_limit', [
+			'type'              => 'integer',
+			'sanitize_callback' => 'absint',
+			'default'           => 0,
+		] );
 	}
 
 	public function sanitize_product_ids( $input ) {
@@ -54,6 +59,7 @@ class Dumpster_Booking_Settings {
 		if ( ! is_array( $product_ids ) ) {
 			$product_ids = [];
 		}
+		$daily_limit = absint( get_option( 'dumpster_booking_daily_limit', 0 ) );
 
 		$rental_products = [];
 		if ( class_exists( 'OVABRW' ) && class_exists( 'WooCommerce' ) ) {
@@ -86,6 +92,25 @@ class Dumpster_Booking_Settings {
 							</select>
 							<p class="description">
 								<?php esc_html_e( 'Select the dumpster rental products (day or period-time with packages) to show in the booking wizard. Hold Ctrl/Cmd to select multiple. Leave empty to use first 3 products.', 'dumpster-booking' ); ?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">
+							<label for="dumpster_booking_daily_limit"><?php esc_html_e( 'Daily Booking Limit', 'dumpster-booking' ); ?></label>
+						</th>
+						<td>
+							<input
+								type="number"
+								min="0"
+								step="1"
+								name="dumpster_booking_daily_limit"
+								id="dumpster_booking_daily_limit"
+								value="<?php echo esc_attr( $daily_limit ); ?>"
+								class="small-text"
+							/>
+							<p class="description">
+								<?php esc_html_e( 'Maximum number of dumpster bookings allowed per delivery date. Use 0 for unlimited.', 'dumpster-booking' ); ?>
 							</p>
 						</td>
 					</tr>

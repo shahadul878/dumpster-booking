@@ -94,8 +94,13 @@
 
 		loadAvailableSizes: function () {
 			var self = this;
-			var $container = $('#dbw-size-cards');
-			$container.html('<div class="dbw-loading">' + dumpsterBooking.strings.loading + '</div>');
+			var $products = $('#dbw-size-cards');
+			var $packagesWrapper = $('#dbw-packages-wrapper');
+			var $packageCards = $('#dbw-package-cards');
+
+			$products.html('<div class="dbw-loading">' + dumpsterBooking.strings.loading + '</div>');
+			$packagesWrapper.hide();
+			$packageCards.empty();
 
 			$.ajax({
 				url: dumpsterBooking.ajaxUrl,
@@ -107,13 +112,13 @@
 				},
 				success: function (r) {
 					if (r.success && r.data && r.data.products) {
-						self.renderSizeCards(r.data.products, $container);
+						self.renderProductCards(r.data.products, $products);
 					} else {
-						$container.html('<p class="dbw-no-sizes">' + dumpsterBooking.strings.errorDate + '</p>');
+						$products.html('<p class="dbw-no-sizes">' + dumpsterBooking.strings.errorDate + '</p>');
 					}
 				},
 				error: function () {
-					$container.html('<p class="dbw-error">Failed to load sizes.</p>');
+					$products.html('<p class="dbw-error">Failed to load sizes.</p>');
 				}
 			});
 
@@ -128,13 +133,13 @@
 			return d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 		},
 
-		renderSizeCards: function (products, $container) {
+		renderProductCards: function (products, $container) {
 			var self = this;
 			var html = '';
 			products.forEach(function (p) {
 				var priceDisplay = p.price || (p.price_raw ? '' + p.price_raw : '');
-				var packageId = (p.package_id !== undefined && p.package_id !== null) ? p.package_id : '';
-				html += '<div class="dbw-size-card" data-product-id="' + p.id + '" data-package-id="' + (packageId || '').replace(/"/g, '&quot;') + '" data-product-name="' + (p.name || '').replace(/"/g, '&quot;') + '" data-product-price-display="' + (priceDisplay || '').replace(/"/g, '&quot;').replace(/<[^>]*>/g, '') + '">';
+				var hasPackages = !!p.has_packages;
+				html += '<div class="dbw-size-card" data-kind="product" data-product-id="' + p.id + '" data-has-packages="' + (hasPackages ? '1' : '0') + '" data-product-name="' + (p.name || '').replace(/"/g, '&quot;') + '" data-product-price-display="' + (priceDisplay || '').replace(/"/g, '&quot;').replace(/<[^>]*>/g, '') + '">';
 				html += '<h3 class="dbw-size-name">' + (p.name || '') + '</h3>';
 				if (p.description) html += '<p class="dbw-size-desc">' + p.description + '</p>';
 				html += '<div class="dbw-size-price">' + (p.price || '') + '</div>';
@@ -145,14 +150,97 @@
 
 			$container.find('.dbw-size-card').on('click', function () {
 				$container.find('.dbw-size-card').removeClass('selected');
+				$container.find('.dbw-select-size').text(dumpsterBooking.strings.select || 'Select');
+
 				$(this).addClass('selected');
+				$(this).find('.dbw-select-size').text('Selected');
+
+				var hasPackages = $(this).data('has-packages') === 1 || $(this).data('has-packages') === '1';
+
 				self.productId = $(this).data('product-id');
-				self.packageId = $(this).data('packageId') || $(this).data('package-id') || null;
+				self.packageId = null;
 				self.productData = {
 					name: $(this).data('product-name'),
 					price: $(this).data('product-price-display')
 				};
 				$('#dbw-product-id-val').val(self.productId);
+				$('#dbw-package-id-val').val('');
+
+				if (hasPackages) {
+					self.loadPackagesForProduct(self.productId);
+				} else {
+					$('#dbw-packages-wrapper').hide();
+					$('#dbw-package-cards').empty();
+					$('.dbw-step-2-next').prop('disabled', false);
+				}
+			});
+		},
+
+		loadPackagesForProduct: function (productId) {
+			var self = this;
+			var $packagesWrapper = $('#dbw-packages-wrapper');
+			var $packageCards = $('#dbw-package-cards');
+			$packagesWrapper.show();
+			$packageCards.html('<div class="dbw-loading">' + (dumpsterBooking.strings.loading || 'Loading...') + '</div>');
+
+			$.ajax({
+				url: dumpsterBooking.ajaxUrl,
+				type: 'POST',
+				data: {
+					action: 'dumpster_booking_get_product_packages',
+					nonce: dumpsterBooking.nonce,
+					product_id: productId,
+					date: self.deliveryDate
+				},
+				success: function (r) {
+					if (r.success && r.data && r.data.packages && r.data.packages.length) {
+						// Show selected product above the package list.
+						var productName = self.productData && self.productData.name ? self.productData.name : '';
+						var headerHtml = '<strong>' + dumpsterBooking.strings.selectDate + ':</strong> ' +
+							self.formatDate(self.deliveryDate);
+						if (productName) {
+							headerHtml += '<br><strong>' + (dumpsterBooking.strings.chooseSize || 'Selected dumpster') +
+								':</strong> ' + productName;
+						}
+						$('.dbw-selected-date-display').html(headerHtml);
+
+						self.renderPackageCards(r.data.packages, $packageCards);
+					} else {
+						$packageCards.html('<p class="dbw-no-sizes">No packages available for this dumpster on this date.</p>');
+					}
+				},
+				error: function () {
+					$packageCards.html('<p class="dbw-error">Failed to load packages.</p>');
+				}
+			});
+		},
+
+		renderPackageCards: function (packages, $container) {
+			var self = this;
+			var html = '';
+			packages.forEach(function (pkg) {
+				var priceDisplay = pkg.price || (pkg.price_raw ? '' + pkg.price_raw : '');
+				var name = (self.productData && self.productData.name ? self.productData.name : '') + ' - ' + (pkg.label || '');
+				html += '<div class="dbw-size-card" data-kind="package" data-package-id="' + String(pkg.id).replace(/"/g, '&quot;') + '" data-product-name="' + name.replace(/"/g, '&quot;') + '" data-product-price-display="' + (priceDisplay || '').replace(/"/g, '&quot;').replace(/<[^>]*>/g, '') + '">';
+				html += '<h3 class="dbw-size-name">' + (pkg.label || '') + '</h3>';
+				html += '<div class="dbw-size-price">' + (pkg.price || '') + '</div>';
+				html += '<button type="button" class="dbw-btn dbw-select-size">' + (dumpsterBooking.strings.select || 'Select') + '</button>';
+				html += '</div>';
+			});
+			$container.html(html || '<p class="dbw-no-sizes">No packages available for this dumpster on this date.</p>');
+
+			$container.find('.dbw-size-card').on('click', function () {
+				$container.find('.dbw-size-card').removeClass('selected');
+				$container.find('.dbw-select-size').text(dumpsterBooking.strings.select || 'Select');
+
+				$(this).addClass('selected');
+				$(this).find('.dbw-select-size').text('Selected');
+
+				self.packageId = $(this).data('package-id');
+				self.productData = {
+					name: $(this).data('product-name'),
+					price: $(this).data('product-price-display')
+				};
 				$('#dbw-package-id-val').val(self.packageId || '');
 				$('.dbw-step-2-next').prop('disabled', false);
 			});
