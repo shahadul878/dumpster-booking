@@ -49,6 +49,10 @@ $product_ids = dumpster_booking()->get_dumpster_product_ids();
 			<div class="dbw-size-cards" id="dbw-size-cards">
 				<div class="dbw-loading"><?php esc_html_e( 'Loading available sizes...', 'dumpster-booking' ); ?></div>
 			</div>
+			<div class="dbw-packages-wrapper" id="dbw-packages-wrapper" style="display:none;">
+				<h3 class="dbw-packages-title"><?php esc_html_e( 'Available Packages', 'dumpster-booking' ); ?></h3>
+				<div class="dbw-size-cards" id="dbw-package-cards"></div>
+			</div>
 			<div class="dbw-step-actions">
 				<button type="button" class="dbw-btn dbw-btn-prev dbw-step-2-prev">
 					<?php esc_html_e( 'Back', 'dumpster-booking' ); ?>

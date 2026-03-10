@@ -20,6 +20,9 @@ class Dumpster_Booking_Ajax {
 		add_action( 'wp_ajax_dumpster_booking_get_available_sizes', [ $this, 'get_available_sizes' ] );
 		add_action( 'wp_ajax_nopriv_dumpster_booking_get_available_sizes', [ $this, 'get_available_sizes' ] );
 
+		add_action( 'wp_ajax_dumpster_booking_get_product_packages', [ $this, 'get_product_packages' ] );
+		add_action( 'wp_ajax_nopriv_dumpster_booking_get_product_packages', [ $this, 'get_product_packages' ] );
+
 		add_action( 'wp_ajax_dumpster_booking_add_to_cart', [ $this, 'add_to_cart' ] );
 		add_action( 'wp_ajax_nopriv_dumpster_booking_add_to_cart', [ $this, 'add_to_cart' ] );
 	}
@@ -53,46 +56,66 @@ class Dumpster_Booking_Ajax {
 			}
 
 			$rental_product = class_exists( 'OVABRW' ) ? OVABRW()->rental->get_rental_product( $product_id ) : null;
+			$type           = $rental_product ? $rental_product->get_type() : '';
+			$has_packages   = ( 'period_time' === $type );
 
-			// Period-time (rental type 4): return each available package as a separate option.
-			if ( $rental_product && 'period_time' === $rental_product->get_type() ) {
-				$pickup_ts = strtotime( $date );
-				$packages  = $rental_product->get_packages( $pickup_ts, '', '' );
-				if ( is_array( $packages ) ) {
-					foreach ( $packages as $pkg ) {
-						if ( ! empty( $pkg['disabled'] ) ) {
-							continue;
-						}
-						$pkg_data = $rental_product->get_package_data( $pickup_ts, $pkg['id'] );
-						if ( ! is_array( $pkg_data ) ) {
-							continue;
-						}
-						$price = isset( $pkg_data['price'] ) ? (float) $pkg_data['price'] : 0;
-						$label = isset( $pkg_data['label'] ) ? $pkg_data['label'] : $pkg['label'];
-						$products[] = [
-							'id'          => $product_id,
-							'name'        => $product->get_name() . ' - ' . $label,
-							'description' => $product->get_short_description(),
-							'price'       => $price > 0 ? wc_price( $price ) : $product->get_price_html(),
-							'price_raw'   => $price > 0 ? (string) $price : $product->get_price(),
-							'package_id'  => $pkg['id'],
-						];
-					}
-				}
-				continue;
-			}
-
-			// Day rental: single option per product.
 			$products[] = [
-				'id'          => $product_id,
-				'name'        => $product->get_name(),
-				'description' => $product->get_short_description(),
-				'price'       => $product->get_price_html(),
-				'price_raw'   => $product->get_price(),
-				'package_id'  => '',
+				'id'           => $product_id,
+				'name'         => $product->get_name(),
+				'description'  => $product->get_short_description(),
+				'price'        => $product->get_price_html(),
+				'price_raw'    => $product->get_price(),
+				'has_packages' => $has_packages,
 			];
 		}
 		wp_send_json_success( [ 'products' => $products ] );
+	}
+
+	public function get_product_packages() {
+		$this->verify_nonce();
+
+		$product_id = isset( $_POST['product_id'] ) ? absint( $_POST['product_id'] ) : 0;
+		$date       = isset( $_POST['date'] ) ? sanitize_text_field( wp_unslash( $_POST['date'] ) ) : '';
+
+		if ( ! $product_id || ! $date || ! strtotime( $date ) ) {
+			wp_send_json_error( [ 'message' => __( 'Invalid product or date.', 'dumpster-booking' ) ] );
+		}
+
+		if ( ! class_exists( 'OVABRW' ) ) {
+			wp_send_json_error( [ 'message' => __( 'Rental engine is not available.', 'dumpster-booking' ) ] );
+		}
+
+		$rental_product = OVABRW()->rental->get_rental_product( $product_id );
+		if ( ! $rental_product || 'period_time' !== $rental_product->get_type() ) {
+			wp_send_json_success( [ 'packages' => [] ] );
+		}
+
+		$pickup_ts = strtotime( $date );
+		$packages  = $rental_product->get_packages( $pickup_ts, '', '' );
+		$result    = [];
+
+		if ( is_array( $packages ) ) {
+			foreach ( $packages as $pkg ) {
+				if ( ! empty( $pkg['disabled'] ) ) {
+					continue;
+				}
+				$pkg_data = $rental_product->get_package_data( $pickup_ts, $pkg['id'] );
+				if ( ! is_array( $pkg_data ) ) {
+					continue;
+				}
+				$price = isset( $pkg_data['price'] ) ? (float) $pkg_data['price'] : 0;
+				$label = isset( $pkg_data['label'] ) ? $pkg_data['label'] : $pkg['label'];
+
+				$result[] = [
+					'id'        => $pkg['id'],
+					'label'     => $label,
+					'price'     => $price > 0 ? wc_price( $price ) : '',
+					'price_raw' => $price > 0 ? (string) $price : '',
+				];
+			}
+		}
+
+		wp_send_json_success( [ 'packages' => $result ] );
 	}
 
 	public function add_to_cart() {
@@ -115,6 +138,17 @@ class Dumpster_Booking_Ajax {
 
 		if ( ! $this->availability->is_product_available_on_date( $product_id, $date ) ) {
 			wp_send_json_error( [ 'message' => __( 'This size is no longer available for the selected date.', 'dumpster-booking' ) ] );
+		}
+
+		// Enforce optional daily booking limit.
+		$limit = absint( get_option( 'dumpster_booking_daily_limit', 0 ) );
+		if ( $limit > 0 ) {
+			$date_key    = gmdate( 'Y-m-d', strtotime( $date ) );
+			$product_ids = dumpster_booking()->get_dumpster_product_ids();
+			$count       = (int) $this->availability->get_booking_count_for_date( $date_key, $product_ids );
+			if ( $count >= $limit ) {
+				wp_send_json_error( [ 'message' => __( 'No more bookings are available for this date.', 'dumpster-booking' ) ] );
+			}
 		}
 
 		$date_format = class_exists( 'OVABRW' ) ? OVABRW()->options->get_date_format() : 'Y-m-d';
