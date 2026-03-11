@@ -23,8 +23,6 @@
 	padding: 3rem 0 3rem;
 	font-family: inherit;
 	color: var(--dbw-text);
-	background: radial-gradient(circle at top left, rgba(31, 111, 74, 0.12), transparent 55%),
-		radial-gradient(circle at bottom, rgba(15, 23, 42, 0.08), transparent 50%);
 	border-radius: 0;
 	box-shadow: none;
 	backdrop-filter: none;
@@ -34,7 +32,7 @@
 /* Inner content shell (centered card inside full-width background) */
 .dumpster-booking-wizard .dbw-progress,
 .dumpster-booking-wizard .dbw-steps-container {
-	max-width: 960px;
+	/* max-width: 960px; */
 	margin-left: auto;
 	margin-right: auto;
 	padding-left: 1.5rem;
@@ -131,14 +129,14 @@
 }
 
 .dbw-step-title {
-	margin: 0 0 0.5rem;
+	margin: 0 0 0.4rem;
 	font-size: 1.6rem;
 	font-weight: 600;
 	letter-spacing: -0.02em;
 }
 
 .dbw-step-desc {
-	margin: 0 0 1.5rem;
+	margin: 0 0 1.75rem;
 	color: var(--dbw-muted);
 	font-size: 0.95rem;
 }
@@ -387,6 +385,32 @@
 
 .dbw-summary-box p {
 	margin: 0.35rem 0;
+}
+
+/* Packages section */
+.dbw-packages-wrapper {
+	margin-top: 1.75rem;
+	padding-top: 1.25rem;
+	border-top: 1px dashed rgba(15, 23, 42, 0.12);
+}
+
+.dbw-packages-title {
+	margin: 0 0 0.75rem;
+	font-size: 1.05rem;
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	color: var(--dbw-text);
+}
+
+.dbw-packages-title::before {
+	content: '';
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--dbw-primary);
+	box-shadow: 0 0 0 4px rgba(31, 111, 74, 0.18);
 }
 
 /* Buttons */

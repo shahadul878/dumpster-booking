@@ -17,52 +17,69 @@ class Dumpster_Booking_Availability {
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			return 0;
 		}
+
 		$product_ids = ! empty( $product_ids ) ? $product_ids : dumpster_booking()->get_dumpster_product_ids();
 		$product_ids = array_filter( array_map( 'absint', (array) $product_ids ) );
+
 		if ( empty( $product_ids ) ) {
 			return 0;
 		}
 
-		global $wpdb;
-
+		// Normalise the target date to Y-m-d so we are
+		// independent from the display / storage format.
 		$date_key = gmdate( 'Y-m-d', strtotime( $date_str ) );
 		$count    = 0;
 
-		// Count bookings from all WooCommerce orders by looking at order item meta.
-		// ova-brw stores pickup date on line items as meta key 'ovabrw_pickup_date'.
-		$statuses = array_keys( wc_get_order_statuses() );
-		$placeholders = implode( ',', array_fill( 0, count( $product_ids ), '%d' ) );
-		$status_placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+		// 1) Count bookings stored in WooCommerce orders.
+		$statuses  = array_keys( wc_get_order_statuses() );
+		$order_ids = wc_get_orders(
+			[
+				'status' => $statuses,
+				'limit'  => -1,
+				'return' => 'ids',
+			]
+		);
 
-		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-		$sql = "
-			SELECT COUNT(DISTINCT oi.order_item_id)
-			FROM {$wpdb->prefix}woocommerce_order_items oi
-			INNER JOIN {$wpdb->posts} p ON p.ID = oi.order_id
-			INNER JOIN {$wpdb->prefix}woocommerce_order_itemmeta pm_pid
-				ON pm_pid.order_item_id = oi.order_item_id AND pm_pid.meta_key = '_product_id'
-			INNER JOIN {$wpdb->prefix}woocommerce_order_itemmeta pm_pickup
-				ON pm_pickup.order_item_id = oi.order_item_id AND pm_pickup.meta_key = 'ovabrw_pickup_date'
-			WHERE oi.order_item_type = 'line_item'
-				AND p.post_type = 'shop_order'
-				AND p.post_status IN ($status_placeholders)
-				AND CAST(pm_pid.meta_value AS UNSIGNED) IN ($placeholders)
-				AND pm_pickup.meta_value LIKE %s
-		";
+		foreach ( $order_ids as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( ! $order ) {
+				continue;
+			}
 
-		$params = array_merge( $statuses, $product_ids, [ '%' . $wpdb->esc_like( $date_key ) . '%' ] );
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$count += (int) $wpdb->get_var( $wpdb->prepare( $sql, $params ) );
-
-		if ( WC()->cart ) {
-			foreach ( WC()->cart->get_cart() as $cart_item ) {
-				$pid = isset( $cart_item['product_id'] ) ? (int) $cart_item['product_id'] : 0;
+			foreach ( $order->get_items( 'line_item' ) as $item ) {
+				$pid = (int) $item->get_product_id();
 				if ( ! in_array( $pid, $product_ids, true ) ) {
 					continue;
 				}
-				$pickup = isset( $cart_item['pickup_date'] ) ? (string) $cart_item['pickup_date'] : '';
-				$pickup_key = $pickup ? gmdate( 'Y-m-d', strtotime( $pickup ) ) : '';
-				if ( $pickup_key === $date_key ) {
+
+				$pickup_raw = (string) $item->get_meta( 'ovabrw_pickup_date' );
+				if ( '' === $pickup_raw ) {
+					continue;
+				}
+
+				$pickup_ts  = strtotime( $pickup_raw );
+				$pickup_key = $pickup_ts ? gmdate( 'Y-m-d', $pickup_ts ) : '';
+
+				if ( $pickup_key && $pickup_key === $date_key ) {
+					$count++;
+				}
+			}
+		}
+
+		// 2) Also include items that are currently in the cart.
+		if ( WC()->cart ) {
+			foreach ( WC()->cart->get_cart() as $cart_item ) {
+				$pid = isset( $cart_item['product_id'] ) ? (int) $cart_item['product_id'] : 0;
+
+				if ( ! in_array( $pid, $product_ids, true ) ) {
+					continue;
+				}
+
+				$pickup     = isset( $cart_item['pickup_date'] ) ? (string) $cart_item['pickup_date'] : '';
+				$pickup_ts  = $pickup ? strtotime( $pickup ) : false;
+				$pickup_key = $pickup_ts ? gmdate( 'Y-m-d', $pickup_ts ) : '';
+
+				if ( $pickup_key && $pickup_key === $date_key ) {
 					$count++;
 				}
 			}
@@ -78,11 +95,13 @@ class Dumpster_Booking_Availability {
 			return $unavailable;
 		}
 
-		$today = strtotime( 'today' );
-		$end = strtotime( "+{$months_ahead} months" );
-		$date_format = class_exists( 'OVABRW' ) ? OVABRW()->options->get_date_format() : 'Y-m-d';
+		$today      = strtotime( 'today' );
+		$end        = strtotime( "+{$months_ahead} months" );
+		$date_format = 'Y-m-d';
 
 		for ( $ts = $today; $ts <= $end; $ts = strtotime( '+1 day', $ts ) ) {
+			// Always use Y-m-d here so it matches the
+			// Flatpickr `dateFormat` used on the frontend.
 			$date_str = gmdate( $date_format, $ts );
 			if ( $this->is_date_unavailable_for_all( $date_str, $product_ids ) ) {
 				$unavailable[] = $date_str;
