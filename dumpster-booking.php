@@ -2,8 +2,9 @@
 /**
  * Plugin Name: Dumpster Booking
  * Description: Custom date-first dumpster booking flow integrating with ova-brw and WooCommerce.
- * Version: 1.0.0
- * Author: Shahadul
+ * Version: 1.0.1
+ * Author:      H M Shahadul Islam
+ * Author URI:  https://github.com/shahadul878
  * Text Domain: dumpster-booking
  * Requires Plugins: woocommerce, ova-brw
  */
@@ -12,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'DUMPSTER_BOOKING_VERSION', '1.0.0' );
+define( 'DUMPSTER_BOOKING_VERSION', '1.0.1' );
 define( 'DUMPSTER_BOOKING_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DUMPSTER_BOOKING_URI', plugin_dir_url( __FILE__ ) );
 
@@ -150,7 +151,7 @@ final class Dumpster_Booking {
 		if ( empty( $ids ) && class_exists( 'OVABRW' ) ) {
 			$rental_ids = OVABRW()->options->get_rental_product_ids( [ 'include_type' => [ 'day', 'period_time' ] ] );
 			if ( is_array( $rental_ids ) ) {
-				$ids = array_slice( $rental_ids, 0, 3 );
+				$ids = array_values( $rental_ids );
 			}
 		}
 		return apply_filters( 'dumpster_booking_product_ids', $ids );
